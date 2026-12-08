@@ -16,6 +16,33 @@ Group trips rarely follow a simple A-to-B path. Friends join mid-trip, leave ear
 
 ---
 
+## Chosen Vertical
+
+**Travel & Group Expense Management (Collaborative Trip Planner & Smart Settlement)** — built for multi-stop group travel where itineraries evolve mid-trip and members join or depart at different timestamps.
+
+## Approach and Logic
+
+1. **Deterministic Minor-Unit Ledger**: All currency values are stored and calculated in integer minor units (e.g., paise: `₹100.00 = 10000`) to eliminate floating-point precision drift. Non-divisible equal splits allocate `Math.floor(total / n)` and distribute remainder minor units deterministically (`10000 / 3 -> 3334 + 3333 + 3333`).
+2. **Timeline-Based Eligibility Engine**: Every member carries `joinedAt` and optional `leftAt`. The centralized backend engine (`src/lib/finance/engine.ts`) checks `joinedAt <= expenseDate <= leftAt` for every participant, preventing late joiners or early leavers from being billed outside their active trip window unless a Trip Admin explicitly enables an override (`explicitInclude: true`).
+3. **Two-Pass Debt Simplification**: Net balances (`totalPaidMinor - totalConsumedMinor`) cancel circular debts automatically, match exact 1-to-1 creditor/debtor pairs first, and settle remaining balances greedily from largest debtor to largest creditor in at most `N - 1` transactions.
+4. **Optimistic Concurrency & Backend RBAC**: Server-side guards (`requireTripAccess`) enforce `ADMIN` vs `MEMBER` permissions, while `Trip.version` and `Expense.version` reject stale concurrent edits with `409 VERSION_CONFLICT`.
+
+## How the Solution Works
+
+- **Plan**: Users create a trip with origin, destination, dates, currency, and budget, then insert/reorder intermediate stops and set per-segment travel modes (`Train`, `Car/Cab`, `Bus`, `Flight`, `Bike`, `Walking`) visualized on an interactive Leaflet map.
+- **Collaborate**: Friends join via shareable invite link (`/join/[code]`) or join code, which records their exact join timestamp. Members can also be marked as left/inactive with a departure timestamp.
+- **Track**: Any active member can add Equal or Exact split expenses (plus optional receipt images and fixed/prepaid flags). The backend computes exact shares and immediately updates live member net balances and simplified settlement transfers inside a PostgreSQL transaction.
+- **Settle**: When the Trip Admin closes the trip, the ledger is locked, members can mark simplified transfers as `PAID`, and interactive Recharts analytics + CSV/PDF reports summarize spending.
+
+## Assumptions Made
+
+- **Single Base Currency per Trip**: Each trip uses one base currency (default `INR`) configured at creation time; multi-currency FX conversion is outside scope so balances remain strictly deterministic.
+- **One Payer per Expense**: Each expense has a single payer (`paidByMemberId`) who may also participate in the split without creating a self-debt.
+- **Image Receipt Storage**: Receipt uploads are restricted to image formats (`<= 1.5 MB`) and stored as validated data URLs in PostgreSQL so deployments on serverless platforms (such as Vercel) work without requiring external S3 object storage.
+- **Polling Synchronization**: Multi-user updates sync via optimistic version locking plus 12-second background polling and a manual **Sync** action so no paid realtime service is required.
+
+---
+
 ## Core & Extra Features
 
 ### Mandatory Features Implemented

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
+import "leaflet/dist/leaflet.css";
 import type { RouteSegmentDTO, TripStopDTO, TravelMode } from "@/types/trip";
 
 const MODE_COLORS: Record<TravelMode, string> = {
