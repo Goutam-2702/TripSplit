@@ -57,6 +57,7 @@ Group trips rarely follow a simple A-to-B path. Friends join mid-trip, leave ear
 
 ### Extra Features Implemented
 - **Interactive Leaflet Route Map**: Renders numbered stop markers and color-coded travel-mode legs on OpenStreetMap.
+- **Open-Source Route, Fuel & Fare Explorer (`/explore` & Trip Route Tab)**: Computes live OpenStreetMap/OSRM **Shortest Path** vs **Fastest / Best Effective Path** between any From/To cities, calculates **petrol required (L)** and fuel cost per traveler, estimates **Flight & Bus fares**, displays **all Indian Railways classes (`SL`, `3E`, `3A`, `2A`, `1A`, `CC`, `EC`)** with indicative availability outlook, and provides 1-click **IRCTC booking** redirects.
 - **Smart Stop Suggestions**: Built-in curated attractions & local food suggestions for major destinations (Delhi, Jaipur, Ajmer, Pushkar, Udaipur, Goa, Manali, Varanasi, Patna, and more) with zero external paid API dependency.
 - **Pre-Filled Rajasthan Demo Trip (`/demo`)**: 1-click evaluator mode reproducing the `Delhi → Jaipur → Ajmer → Pushkar → Udaipur` scenario with late joiner Neha (Day 4) and persona switching (Admin / Late Joiner / Member) + Reset button.
 - **Trip Budget Tracking & Smart Insights**: Most expensive day, highest category, top contributor, average cost/person, and budget utilization bar.

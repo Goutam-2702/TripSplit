@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   Compass,
   LayoutDashboard,
+  MapPin,
   Plus,
   Sparkles,
   LogOut,
@@ -40,12 +41,14 @@ export function Navbar({ user }: { user: NavbarUser | null }) {
   const navItems = user
     ? [
         { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+        { href: "/explore", label: "Route & Fares", icon: MapPin },
         { href: "/trips/new", label: "Create Trip", icon: Plus },
         { href: "/join", label: "Join Trip", icon: Ticket },
         { href: "/demo", label: "Rajasthan Demo", icon: Sparkles },
       ]
     : [
         { href: "/demo", label: "Interactive Demo", icon: Sparkles },
+        { href: "/explore", label: "Route & Fares", icon: MapPin },
         { href: "/join", label: "Join with Code", icon: Ticket },
       ];
 

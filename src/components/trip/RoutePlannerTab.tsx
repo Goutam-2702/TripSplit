@@ -27,6 +27,7 @@ import { Input, Select, Textarea } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
 import { formatDateTimeShort, formatDuration } from "@/lib/utils";
+import { SmartRouteExplorer } from "@/components/trip/SmartRouteExplorer";
 import type {
   HydratedTripDTO,
   RouteSegmentDTO,
@@ -80,6 +81,9 @@ export function RoutePlannerTab({
 }) {
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
+  const [routeView, setRouteView] = useState<"itinerary" | "explorer">(
+    "itinerary"
+  );
 
   // Add / Insert Stop modal state
   const [stopModalOpen, setStopModalOpen] = useState(false);
@@ -265,13 +269,73 @@ export function RoutePlannerTab({
     }
   };
 
+  const quickLegs = trip.segments
+    .map((seg) => {
+      const fromStop = trip.stops.find((s) => s.id === seg.fromStopId);
+      const toStop = trip.stops.find((s) => s.id === seg.toStopId);
+      if (!fromStop || !toStop) return null;
+      return {
+        segmentId: seg.id,
+        fromName: fromStop.locationName,
+        toName: toStop.locationName,
+      };
+    })
+    .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
   return (
     <div className="space-y-6">
-      {/* Map Section */}
-      <RouteMap stops={trip.stops} segments={trip.segments} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-2xs">
+          <button
+            type="button"
+            onClick={() => setRouteView("itinerary")}
+            className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition cursor-pointer ${
+              routeView === "itinerary"
+                ? "bg-[#0B192C] text-white"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            Itinerary &amp; Multi-Stop Map
+          </button>
+          <button
+            type="button"
+            onClick={() => setRouteView("explorer")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition cursor-pointer ${
+              routeView === "explorer"
+                ? "bg-blue-600 text-white"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            Shortest Path, Petrol &amp; Train/Flight Fares
+          </button>
+        </div>
+      </div>
 
-      {/* Route Timeline */}
-      <Card>
+      {routeView === "explorer" ? (
+        <SmartRouteExplorer
+          initialFrom={quickLegs[0]?.fromName ?? trip.origin}
+          initialTo={quickLegs[0]?.toName ?? trip.destination}
+          defaultGroupSize={
+            trip.members.filter((m) => m.status === "ACTIVE").length || 4
+          }
+          quickLegs={quickLegs}
+          onApplyModeToSegment={
+            canEdit
+              ? (segmentId, mode) => {
+                  const seg = trip.segments.find((s) => s.id === segmentId);
+                  if (seg) handleChangeTravelMode(seg, mode);
+                }
+              : undefined
+          }
+        />
+      ) : (
+        <>
+          {/* Map Section */}
+          <RouteMap stops={trip.stops} segments={trip.segments} />
+
+          {/* Route Timeline */}
+          <Card>
         <CardHeader className="flex-row flex-wrap items-center justify-between gap-3 border-b border-slate-100">
           <div>
             <CardTitle className="text-lg">Multi-Stop Itinerary</CardTitle>
@@ -494,6 +558,8 @@ export function RoutePlannerTab({
           })}
         </CardContent>
       </Card>
+        </>
+      )}
 
       {/* Add / Edit Stop Modal */}
       <Modal
