@@ -9,6 +9,7 @@ import {
   type FinanceMember,
 } from "@/lib/finance/engine";
 import { formatMinorCurrency, toMinorUnits } from "@/lib/utils";
+import { isSafeReceiptUrl } from "@/lib/validation";
 import {
   bumpTripVersion,
   getHydratedTrip,
@@ -28,7 +29,12 @@ const updateExpenseSchema = z.object({
   splitType: z.enum(["EQUAL", "EXACT"]).optional(),
   isFixedPrepaid: z.boolean().optional(),
   description: z.string().trim().max(500).nullable().optional(),
-  receiptUrl: z.string().max(2_200_000).nullable().optional(),
+  receiptUrl: z
+    .string()
+    .max(2_200_000)
+    .refine((v) => isSafeReceiptUrl(v), "Invalid receipt URL or image format")
+    .nullable()
+    .optional(),
   participants: z
     .array(
       z.object({

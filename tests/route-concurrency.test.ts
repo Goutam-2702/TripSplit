@@ -158,4 +158,60 @@ describe("Route Insertion & Optimistic Concurrency Control (PostgreSQL Integrati
       expect((err as ApiError).code).toBe("VERSION_CONFLICT");
     }
   });
+
+  it("13. Deleting an intermediate stop and reordering stops keeps orderIndex and segments consistent", async () => {
+    const user = await testPrisma.user.create({
+      data: {
+        name: "Karan",
+        email: "karan-del-test@example.com",
+        passwordHash: "hash",
+      },
+    });
+
+    const trip = await testPrisma.trip.create({
+      data: {
+        name: "Stop Stitch Test",
+        origin: "Delhi",
+        destination: "Udaipur",
+        startDate: new Date("2026-12-01T00:00:00Z"),
+        endDate: new Date("2026-12-06T00:00:00Z"),
+        inviteCode: "TEST-STITCH",
+        createdById: user.id,
+      },
+    });
+
+    const s0 = await testPrisma.tripStop.create({
+      data: { tripId: trip.id, orderIndex: 0, locationName: "Delhi" },
+    });
+    const s1 = await testPrisma.tripStop.create({
+      data: { tripId: trip.id, orderIndex: 1, locationName: "Jaipur" },
+    });
+    const s2 = await testPrisma.tripStop.create({
+      data: { tripId: trip.id, orderIndex: 2, locationName: "Udaipur" },
+    });
+
+    await testPrisma.$transaction((tx) => reconcileRouteSegments(tx, trip.id));
+
+    // Delete middle stop Jaipur -> should leave Delhi (0) and Udaipur (1) stitched by 1 segment
+    await testPrisma.$transaction(async (tx) => {
+      await tx.tripStop.delete({ where: { id: s1.id } });
+      await reconcileRouteSegments(tx, trip.id);
+    });
+
+    const stopsAfterDelete = await testPrisma.tripStop.findMany({
+      where: { tripId: trip.id },
+      orderBy: { orderIndex: "asc" },
+    });
+    expect(stopsAfterDelete.map((s) => [s.orderIndex, s.locationName])).toEqual([
+      [0, "Delhi"],
+      [1, "Udaipur"],
+    ]);
+
+    const segs = await testPrisma.routeSegment.findMany({
+      where: { tripId: trip.id },
+    });
+    expect(segs).toHaveLength(1);
+    expect(segs[0].fromStopId).toBe(s0.id);
+    expect(segs[0].toStopId).toBe(s2.id);
+  });
 });

@@ -32,6 +32,26 @@ interface ResolvedPlace {
   source: "directory" | "nominatim";
 }
 
+const CACHE_TTL_MS = 15 * 60 * 1000;
+const MAX_CACHE_ENTRIES = 120;
+const placeCache = new Map<string, { value: ResolvedPlace; expiresAt: number }>();
+const osrmCache = new Map<
+  string,
+  { value: { routes: OsrmRouteVariant[]; routingSource: "osrm" | "haversine-fallback" }; expiresAt: number }
+>();
+
+function setBoundedCache<T>(
+  cache: Map<string, { value: T; expiresAt: number }>,
+  key: string,
+  value: T
+) {
+  if (cache.size >= MAX_CACHE_ENTRIES && !cache.has(key)) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(key, { value, expiresAt: Date.now() + CACHE_TTL_MS });
+}
+
 async function resolvePlace(name: string): Promise<ResolvedPlace | null> {
   const local = lookupCitySuggestions(name);
   if (local) {
@@ -42,6 +62,12 @@ async function resolvePlace(name: string): Promise<ResolvedPlace | null> {
       lng: local.lng,
       source: "directory",
     };
+  }
+
+  const cacheKey = name.trim().toLowerCase();
+  const cached = placeCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value;
   }
 
   try {
@@ -70,13 +96,15 @@ async function resolvePlace(name: string): Promise<ResolvedPlace | null> {
     const lng = Number.parseFloat(arr[0].lon);
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
 
-    return {
+    const resolved: ResolvedPlace = {
       name,
       displayName: arr[0].display_name || name,
       lat,
       lng,
       source: "nominatim",
     };
+    setBoundedCache(placeCache, cacheKey, resolved);
+    return resolved;
   } catch {
     return null;
   }
@@ -96,6 +124,12 @@ async function fetchOsrmRoutes(
   from: ResolvedPlace,
   to: ResolvedPlace
 ): Promise<{ routes: OsrmRouteVariant[]; routingSource: "osrm" | "haversine-fallback" }> {
+  const routeKey = `${from.lat.toFixed(4)},${from.lng.toFixed(4)}->${to.lat.toFixed(4)},${to.lng.toFixed(4)}`;
+  const cached = osrmCache.get(routeKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value;
+  }
+
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
@@ -140,7 +174,9 @@ async function fetchOsrmRoutes(
       if (m.durationMinutes === minDur) m.isFastest = true;
     });
 
-    return { routes: mapped, routingSource: "osrm" };
+    const result = { routes: mapped, routingSource: "osrm" as const };
+    setBoundedCache(osrmCache, routeKey, result);
+    return result;
   } catch {
     // Graceful deterministic fallback when OSRM is unavailable
     const airKm = haversineDistanceKm(from.lat, from.lng, to.lat, to.lng);

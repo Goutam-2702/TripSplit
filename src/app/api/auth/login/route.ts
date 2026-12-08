@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { setSessionCookie, verifyPassword } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api-errors";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 const loginSchema = z.object({
   email: z.string().trim().email("Please enter a valid email address").toLowerCase(),
@@ -11,6 +12,19 @@ const loginSchema = z.object({
 
 export async function POST(req: NextRequest) {
   try {
+    const ip = getClientIp(req.headers);
+    const limit = checkRateLimit(`login:${ip}`, {
+      maxRequests: 25,
+      windowMs: 60_000,
+    });
+    if (!limit.allowed) {
+      throw new ApiError(
+        429,
+        `Too many login attempts. Please wait ${limit.retryAfterSeconds}s.`,
+        "RATE_LIMITED"
+      );
+    }
+
     const body = await req.json();
     const data = loginSchema.parse(body);
 

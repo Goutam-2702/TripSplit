@@ -24,12 +24,24 @@ const updateTripSchema = z.object({
 });
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ tripId: string }> }
 ) {
   try {
     const { tripId } = await context.params;
     const access = await requireTripAccess(tripId);
+
+    const sinceVersionRaw = req.nextUrl.searchParams.get("sinceVersion");
+    if (sinceVersionRaw) {
+      const sinceVersion = Number.parseInt(sinceVersionRaw, 10);
+      if (Number.isFinite(sinceVersion) && access.trip.version === sinceVersion) {
+        return NextResponse.json({
+          unchanged: true,
+          version: access.trip.version,
+        });
+      }
+    }
+
     const trip = await getHydratedTrip(tripId);
     if (!trip) {
       throw new ApiError(404, "Trip not found.");

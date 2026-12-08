@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { cn, getInitials } from "@/lib/utils";
 
 interface UserAvatarProps {
@@ -15,6 +16,13 @@ const SIZE_MAP = {
   lg: "h-14 w-14 text-lg",
 };
 
+const PX_SIZE = {
+  xs: 24,
+  sm: 32,
+  md: 40,
+  lg: 56,
+};
+
 export function UserAvatar({
   name,
   avatarUrl,
@@ -24,9 +32,11 @@ export function UserAvatar({
 }: UserAvatarProps) {
   if (avatarUrl) {
     return (
-      <img
+      <Image
         src={avatarUrl}
         alt={name}
+        width={PX_SIZE[size]}
+        height={PX_SIZE[size]}
         className={cn(
           "rounded-full object-cover ring-2 ring-white",
           SIZE_MAP[size],
@@ -45,6 +55,7 @@ export function UserAvatar({
         className
       )}
       title={name}
+      aria-label={name}
     >
       {getInitials(name)}
     </div>

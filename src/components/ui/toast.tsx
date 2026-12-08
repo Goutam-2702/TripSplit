@@ -37,10 +37,15 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <ToastContext.Provider value={{ toast }}>
       {children}
-      <div className="fixed bottom-4 right-4 z-[100] flex w-[calc(100%-2rem)] max-w-sm flex-col gap-2 pointer-events-none">
+      <div
+        aria-live="polite"
+        aria-atomic="true"
+        className="fixed bottom-4 right-4 z-[100] flex w-[calc(100%-2rem)] max-w-sm flex-col gap-2 pointer-events-none"
+      >
         {items.map((item) => (
           <div
             key={item.id}
+            role="status"
             className={cn(
               "pointer-events-auto flex items-start gap-3 rounded-2xl border p-3.5 shadow-lg backdrop-blur-md transition-all",
               item.type === "success" &&
@@ -67,7 +72,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               )}
             </div>
             <button
+              type="button"
               onClick={() => dismiss(item.id)}
+              aria-label="Dismiss notification"
               className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
             >
               <X className="h-4 w-4" />

@@ -10,7 +10,8 @@ import {
   lookupCitySuggestions,
 } from "@/lib/trips/route-service";
 import { logTripActivity } from "@/lib/trips/trip-service";
-import { computeTripFinancials } from "@/lib/finance/engine";
+import { buildTripFinancialsFromRecords } from "@/lib/finance/engine";
+import { isSafeHttpUrl } from "@/lib/validation";
 
 const createTripSchema = z.object({
   name: z.string().trim().min(2, "Trip name is required").max(120),
@@ -20,7 +21,13 @@ const createTripSchema = z.object({
   endDate: z.string().min(1, "End date is required"),
   baseCurrency: z.string().trim().min(3).max(5).default("INR"),
   description: z.string().trim().max(1000).optional().nullable(),
-  coverImage: z.string().trim().max(500).optional().nullable(),
+  coverImage: z
+    .string()
+    .trim()
+    .max(500)
+    .refine((v) => isSafeHttpUrl(v), "Cover image must be a valid http(s) URL")
+    .optional()
+    .nullable(),
   budgetMajor: z.number().nonnegative().optional().nullable(),
   initialTravelMode: z
     .enum(["CAR_CAB", "BUS", "TRAIN", "FLIGHT", "BIKE", "WALKING"])
@@ -72,23 +79,9 @@ export async function GET() {
 
     const trips = memberships.map((membership) => {
       const t = membership.trip;
-      const financials = computeTripFinancials(
-        t.members.map((m) => ({
-          id: m.id,
-          name: m.user.name,
-          role: m.role,
-          status: m.status,
-          joinedAt: m.joinedAt,
-          leftAt: m.leftAt,
-        })),
-        t.expenses.map((e) => ({
-          id: e.id,
-          amountMinor: e.amountMinor,
-          category: e.category,
-          expenseDate: e.expenseDate,
-          paidByMemberId: e.paidByMemberId,
-          participants: e.participants,
-        })),
+      const financials = buildTripFinancialsFromRecords(
+        t.members,
+        t.expenses,
         { budgetMinor: t.budgetMinor }
       );
 
@@ -244,6 +237,7 @@ export async function POST(req: NextRequest) {
         createdStops.push(createdStop);
       }
 
+      const segmentRows = [];
       for (let i = 0; i < createdStops.length - 1; i++) {
         const fromStop = createdStops[i];
         const toStop = createdStops[i + 1];
@@ -265,19 +259,21 @@ export async function POST(req: NextRequest) {
               )
             : null;
 
-        await tx.routeSegment.create({
-          data: {
-            tripId: created.id,
-            fromStopId: fromStop.id,
-            toStopId: toStop.id,
-            travelMode: mode,
-            distanceKm,
-            estimatedMinutes:
-              distanceKm !== null
-                ? estimateTravelMinutes(distanceKm, mode)
-                : null,
-          },
+        segmentRows.push({
+          tripId: created.id,
+          fromStopId: fromStop.id,
+          toStopId: toStop.id,
+          travelMode: mode,
+          distanceKm,
+          estimatedMinutes:
+            distanceKm !== null
+              ? estimateTravelMinutes(distanceKm, mode)
+              : null,
         });
+      }
+
+      if (segmentRows.length > 0) {
+        await tx.routeSegment.createMany({ data: segmentRows });
       }
 
       const routeSummary = createdStops.map((s) => s.locationName).join(" → ");

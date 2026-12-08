@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   ArrowRight,
   CheckCircle2,
@@ -33,7 +33,10 @@ export function BalancesSettlementTab({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [closing, setClosing] = useState(false);
 
-  const memberLookup = new Map(trip.members.map((m) => [m.id, m]));
+  const memberLookup = useMemo(
+    () => new Map(trip.members.map((m) => [m.id, m])),
+    [trip.members]
+  );
 
   const toggleSettlementStatus = async (s: SettlementDTO) => {
     const nextStatus = s.status === "PAID" ? "PENDING" : "PAID";

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import Image from "next/image";
 import {
   Edit3,
   FileImage,
@@ -311,11 +312,14 @@ export function ExpensesTab({
         title="Expense Receipt"
       >
         {previewReceipt && (
-          <img
-            src={previewReceipt}
-            alt="Receipt"
-            className="max-h-[70vh] w-full rounded-xl object-contain bg-slate-100"
-          />
+          <div className="relative h-[65vh] w-full rounded-xl bg-slate-100 overflow-hidden">
+            <Image
+              src={previewReceipt}
+              alt="Expense receipt"
+              fill
+              className="object-contain"
+            />
+          </div>
         )}
       </Modal>
     </div>

@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { SignJWT, jwtVerify } from "jose";
 import { prisma } from "@/lib/prisma";
@@ -8,12 +9,24 @@ import type { MemberRole, MembershipStatus } from "@prisma/client";
 const SESSION_COOKIE_NAME = "tripsplit_session";
 const SESSION_DURATION_SECONDS = 60 * 60 * 24 * 14; // 14 days
 
+const globalForAuth = globalThis as unknown as {
+  devJwtSecret?: string;
+};
+
 function getJwtSecret(): Uint8Array {
-  const secret =
-    process.env.AUTH_SECRET ||
-    process.env.NEXTAUTH_SECRET ||
-    "tripsplit-dev-fallback-secret-do-not-use-in-prod";
-  return new TextEncoder().encode(secret);
+  const configured = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET;
+  if (configured && configured.length >= 16) {
+    return new TextEncoder().encode(configured);
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "AUTH_SECRET environment variable must be configured in production (min 16 characters)."
+    );
+  }
+  if (!globalForAuth.devJwtSecret) {
+    globalForAuth.devJwtSecret = crypto.randomBytes(32).toString("hex");
+  }
+  return new TextEncoder().encode(globalForAuth.devJwtSecret);
 }
 
 export interface SessionPayload {

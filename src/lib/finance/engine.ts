@@ -365,12 +365,18 @@ export function simplifyDebts(
 
   const transfers: SimplifiedTransfer[] = [];
 
-  // Pass 1: Match exact 1-to-1 debtor/creditor pairs when available
+  // Pass 1: O(N) exact 1-to-1 debtor/creditor matching via hash map
+  const creditorsByAmount = new Map<number, typeof creditors>();
+  for (const c of creditors) {
+    const bucket = creditorsByAmount.get(c.amount) ?? [];
+    bucket.push(c);
+    creditorsByAmount.set(c.amount, bucket);
+  }
+
   for (const debtor of debtors) {
     if (debtor.amount === 0) continue;
-    const exactCreditor = creditors.find(
-      (c) => c.amount > 0 && c.amount === debtor.amount
-    );
+    const bucket = creditorsByAmount.get(debtor.amount);
+    const exactCreditor = bucket?.find((c) => c.amount > 0);
     if (exactCreditor) {
       transfers.push({
         fromMemberId: debtor.memberId,
@@ -384,21 +390,15 @@ export function simplifyDebts(
     }
   }
 
-  // Pass 2: Greedy largest-debtor to largest-creditor settlement
-  while (true) {
-    const remainingDebtors = debtors
-      .filter((d) => d.amount > 0)
-      .sort((a, b) => b.amount - a.amount || a.memberId.localeCompare(b.memberId));
-    const remainingCreditors = creditors
-      .filter((c) => c.amount > 0)
-      .sort((a, b) => b.amount - a.amount || a.memberId.localeCompare(b.memberId));
+  // Pass 2: O(N log N) two-pointer settlement across remaining non-zero balances
+  const remDebtors = debtors.filter((d) => d.amount > 0);
+  const remCreditors = creditors.filter((c) => c.amount > 0);
+  let dIdx = 0;
+  let cIdx = 0;
 
-    if (remainingDebtors.length === 0 || remainingCreditors.length === 0) {
-      break;
-    }
-
-    const debtor = remainingDebtors[0];
-    const creditor = remainingCreditors[0];
+  while (dIdx < remDebtors.length && cIdx < remCreditors.length) {
+    const debtor = remDebtors[dIdx];
+    const creditor = remCreditors[cIdx];
     const amountMinor = Math.min(debtor.amount, creditor.amount);
 
     transfers.push({
@@ -411,6 +411,8 @@ export function simplifyDebts(
 
     debtor.amount -= amountMinor;
     creditor.amount -= amountMinor;
+    if (debtor.amount === 0) dIdx += 1;
+    if (creditor.amount === 0) cIdx += 1;
   }
 
   return transfers;
@@ -590,4 +592,47 @@ export function computeTripFinancials(
       budgetUtilizationPct,
     },
   };
+}
+
+/**
+ * Shared adapter that maps DB member & expense records into computeTripFinancials.
+ */
+export function buildTripFinancialsFromRecords(
+  members: Array<{
+    id: string;
+    role: MemberRoleType;
+    status: MembershipStatusType;
+    joinedAt: Date | string;
+    leftAt?: Date | string | null;
+    user: { name: string };
+  }>,
+  expenses: Array<{
+    id: string;
+    amountMinor: number;
+    category: ExpenseCategoryType;
+    expenseDate: Date | string;
+    paidByMemberId: string;
+    participants: Array<{ memberId: string; shareMinor: number }>;
+  }>,
+  options?: { budgetMinor?: number | null }
+): TripFinancialSummary {
+  return computeTripFinancials(
+    members.map((m) => ({
+      id: m.id,
+      name: m.user.name,
+      role: m.role,
+      status: m.status,
+      joinedAt: m.joinedAt,
+      leftAt: m.leftAt,
+    })),
+    expenses.map((e) => ({
+      id: e.id,
+      amountMinor: e.amountMinor,
+      category: e.category,
+      expenseDate: e.expenseDate,
+      paidByMemberId: e.paidByMemberId,
+      participants: e.participants,
+    })),
+    options
+  );
 }

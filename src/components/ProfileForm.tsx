@@ -79,10 +79,14 @@ export function ProfileForm({
       <CardContent>
         <form onSubmit={handleSave} className="space-y-4">
           <div>
-            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-600">
+            <label
+              htmlFor="profile-name"
+              className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-600"
+            >
               Display Name
             </label>
             <Input
+              id="profile-name"
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -90,17 +94,24 @@ export function ProfileForm({
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-600">
+            <label
+              htmlFor="profile-email"
+              className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-600"
+            >
               Email (Read-only)
             </label>
-            <Input value={user.email} disabled />
+            <Input id="profile-email" value={user.email} disabled />
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-600">
+            <label
+              htmlFor="profile-avatar-url"
+              className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-600"
+            >
               Avatar Image URL (Optional)
             </label>
             <Input
+              id="profile-avatar-url"
               type="url"
               placeholder="https://example.com/avatar.jpg"
               value={avatarUrl}
@@ -109,14 +120,16 @@ export function ProfileForm({
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-600">
+            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-600">
               Badge Color
-            </label>
-            <div className="flex flex-wrap gap-2">
+            </span>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Select badge color">
               {PRESET_COLORS.map((color) => (
                 <button
                   key={color}
                   type="button"
+                  aria-label={`Select color ${color}`}
+                  aria-pressed={avatarColor === color}
                   onClick={() => setAvatarColor(color)}
                   style={{ backgroundColor: color }}
                   className={`h-8 w-8 rounded-full transition cursor-pointer ${

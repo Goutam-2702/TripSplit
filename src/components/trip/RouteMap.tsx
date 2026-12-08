@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import "leaflet/dist/leaflet.css";
 import type { RouteSegmentDTO, TripStopDTO, TravelMode } from "@/types/trip";
 
@@ -32,9 +32,23 @@ export function RouteMap({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<import("leaflet").Map | null>(null);
 
-  const mappableStops = stops.filter(
-    (s): s is TripStopDTO & { latitude: number; longitude: number } =>
-      s.latitude !== null && s.longitude !== null
+  const mappableStops = useMemo(
+    () =>
+      stops.filter(
+        (s): s is TripStopDTO & { latitude: number; longitude: number } =>
+          s.latitude !== null && s.longitude !== null
+      ),
+    [stops]
+  );
+
+  const routeSignature = useMemo(
+    () =>
+      stops
+        .map((s) => `${s.id}:${s.orderIndex}:${s.latitude ?? ""},${s.longitude ?? ""}:${s.locationName}`)
+        .join("|") +
+      "::" +
+      segments.map((seg) => `${seg.id}:${seg.fromStopId}->${seg.toStopId}:${seg.travelMode}`).join("|"),
+    [stops, segments]
   );
 
   useEffect(() => {
@@ -141,7 +155,7 @@ export function RouteMap({
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [JSON.stringify(stops), JSON.stringify(segments)]);
+  }, [routeSignature]);
 
   if (mappableStops.length === 0) {
     return (

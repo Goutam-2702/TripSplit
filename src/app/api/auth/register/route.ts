@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { hashPassword, setSessionCookie } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api-errors";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 const AVATAR_COLORS = [
   "#2563EB",
@@ -22,6 +23,19 @@ const registerSchema = z.object({
 
 export async function POST(req: NextRequest) {
   try {
+    const ip = getClientIp(req.headers);
+    const limit = checkRateLimit(`register:${ip}`, {
+      maxRequests: 15,
+      windowMs: 60_000,
+    });
+    if (!limit.allowed) {
+      throw new ApiError(
+        429,
+        `Too many sign-up attempts. Please wait ${limit.retryAfterSeconds}s.`,
+        "RATE_LIMITED"
+      );
+    }
+
     const body = await req.json();
     const data = registerSchema.parse(body);
 

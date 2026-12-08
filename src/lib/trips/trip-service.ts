@@ -1,10 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { ApiError } from "@/lib/api-errors";
-import {
-  computeTripFinancials,
-  type FinanceMember,
-  type LedgerExpenseRecord,
-} from "@/lib/finance/engine";
+import { buildTripFinancialsFromRecords } from "@/lib/finance/engine";
 import type { Prisma } from "@prisma/client";
 
 /**
@@ -45,93 +41,97 @@ export async function bumpTripVersion(
 }
 
 /**
- * Synchronizes stored Settlement rows with the deterministic simplified debt plan.
- * Preserves PAID status when the exact (fromMemberId, toMemberId, amountMinor) transfer
- * still exists, and updates/replaces pending transfers when balances change.
+ * Synchronizes stored Settlement rows with the deterministic simplified debt plan
+ * using batched parallel database operations inside the active transaction.
  */
 export async function syncTripSettlements(
   tx: Prisma.TransactionClient,
   tripId: string
 ) {
-  const members = await tx.tripMember.findMany({
-    where: { tripId },
-    include: { user: { select: { name: true } } },
-  });
+  const [members, expenses, existing] = await Promise.all([
+    tx.tripMember.findMany({
+      where: { tripId },
+      select: {
+        id: true,
+        role: true,
+        status: true,
+        joinedAt: true,
+        leftAt: true,
+        user: { select: { name: true } },
+      },
+    }),
+    tx.expense.findMany({
+      where: { tripId },
+      select: {
+        id: true,
+        amountMinor: true,
+        category: true,
+        expenseDate: true,
+        paidByMemberId: true,
+        participants: { select: { memberId: true, shareMinor: true } },
+      },
+    }),
+    tx.settlement.findMany({
+      where: { tripId },
+    }),
+  ]);
 
-  const expenses = await tx.expense.findMany({
-    where: { tripId },
-    include: { participants: true },
-  });
-
-  const financeMembers: FinanceMember[] = members.map((m) => ({
-    id: m.id,
-    name: m.user.name,
-    role: m.role,
-    status: m.status,
-    joinedAt: m.joinedAt,
-    leftAt: m.leftAt,
-  }));
-
-  const ledgerExpenses: LedgerExpenseRecord[] = expenses.map((e) => ({
-    id: e.id,
-    amountMinor: e.amountMinor,
-    category: e.category,
-    expenseDate: e.expenseDate,
-    paidByMemberId: e.paidByMemberId,
-    participants: e.participants.map((p) => ({
-      memberId: p.memberId,
-      shareMinor: p.shareMinor,
-    })),
-  }));
-
-  const summary = computeTripFinancials(financeMembers, ledgerExpenses);
-  const existing = await tx.settlement.findMany({
-    where: { tripId },
-  });
-
-  const existingMap = new Map<string, (typeof existing)[number]>();
-  for (const row of existing) {
-    existingMap.set(`${row.fromMemberId}->${row.toMemberId}`, row);
-  }
+  const summary = buildTripFinancialsFromRecords(members, expenses);
+  const existingMap = new Map(
+    existing.map((row) => [`${row.fromMemberId}->${row.toMemberId}`, row])
+  );
 
   const keepIds = new Set<string>();
+  const ops: Promise<unknown>[] = [];
+  const toCreate: Prisma.SettlementCreateManyInput[] = [];
 
   for (const transfer of summary.simplifiedTransfers) {
     const key = `${transfer.fromMemberId}->${transfer.toMemberId}`;
     const prev = existingMap.get(key);
     if (prev) {
-      const amountChanged = prev.amountMinor !== transfer.amountMinor;
-      await tx.settlement.update({
-        where: { id: prev.id },
-        data: {
-          amountMinor: transfer.amountMinor,
-          status: amountChanged ? "PENDING" : prev.status,
-          paidAt: amountChanged ? null : prev.paidAt,
-          markedById: amountChanged ? null : prev.markedById,
-        },
-      });
       keepIds.add(prev.id);
+      const amountChanged = prev.amountMinor !== transfer.amountMinor;
+      if (amountChanged) {
+        ops.push(
+          tx.settlement.update({
+            where: { id: prev.id },
+            data: {
+              amountMinor: transfer.amountMinor,
+              status: "PENDING",
+              paidAt: null,
+              markedById: null,
+            },
+          })
+        );
+      }
     } else {
-      const created = await tx.settlement.create({
-        data: {
-          tripId,
-          fromMemberId: transfer.fromMemberId,
-          toMemberId: transfer.toMemberId,
-          amountMinor: transfer.amountMinor,
-          status: "PENDING",
-        },
+      toCreate.push({
+        tripId,
+        fromMemberId: transfer.fromMemberId,
+        toMemberId: transfer.toMemberId,
+        amountMinor: transfer.amountMinor,
+        status: "PENDING",
       });
-      keepIds.add(created.id);
     }
+  }
+
+  if (toCreate.length > 0) {
+    ops.push(tx.settlement.createMany({ data: toCreate }));
   }
 
   const deleteIds = existing
     .filter((s) => !keepIds.has(s.id))
     .map((s) => s.id);
   if (deleteIds.length > 0) {
-    await tx.settlement.deleteMany({
-      where: { id: { in: deleteIds } },
-    });
+    ops.push(
+      tx.settlement.deleteMany({
+        where: { id: { in: deleteIds } },
+      })
+    );
+  }
+
+  if (ops.length > 0) {
+    await Promise.all(ops);
   }
 }
 
@@ -165,7 +165,13 @@ export async function getHydratedTrip(tripId: string) {
     where: { id: tripId },
     include: {
       createdBy: {
-        select: { id: true, name: true, email: true, avatarUrl: true, avatarColor: true },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          avatarUrl: true,
+          avatarColor: true,
+        },
       },
       members: {
         include: {
@@ -207,10 +213,14 @@ export async function getHydratedTrip(tripId: string) {
       settlements: {
         include: {
           fromMember: {
-            include: { user: { select: { id: true, name: true, avatarColor: true } } },
+            include: {
+              user: { select: { id: true, name: true, avatarColor: true } },
+            },
           },
           toMember: {
-            include: { user: { select: { id: true, name: true, avatarColor: true } } },
+            include: {
+              user: { select: { id: true, name: true, avatarColor: true } },
+            },
           },
           markedBy: { select: { id: true, name: true } },
         },
@@ -227,30 +237,11 @@ export async function getHydratedTrip(tripId: string) {
 
   if (!trip) return null;
 
-  const financeMembers: FinanceMember[] = trip.members.map((m) => ({
-    id: m.id,
-    name: m.user.name,
-    role: m.role,
-    status: m.status,
-    joinedAt: m.joinedAt,
-    leftAt: m.leftAt,
-  }));
-
-  const ledgerExpenses: LedgerExpenseRecord[] = trip.expenses.map((e) => ({
-    id: e.id,
-    amountMinor: e.amountMinor,
-    category: e.category,
-    expenseDate: e.expenseDate,
-    paidByMemberId: e.paidByMemberId,
-    participants: e.participants.map((p) => ({
-      memberId: p.memberId,
-      shareMinor: p.shareMinor,
-    })),
-  }));
-
-  const financials = computeTripFinancials(financeMembers, ledgerExpenses, {
-    budgetMinor: trip.budgetMinor,
-  });
+  const financials = buildTripFinancialsFromRecords(
+    trip.members,
+    trip.expenses,
+    { budgetMinor: trip.budgetMinor }
+  );
 
   // Order segments to align with ordered stops
   const segmentByFrom = new Map(trip.segments.map((s) => [s.fromStopId, s]));

@@ -181,10 +181,15 @@ export async function reconcileRouteSegments(
   tripId: string,
   orderedStopIds?: string[]
 ) {
-  const stops = await tx.tripStop.findMany({
-    where: { tripId },
-    orderBy: { orderIndex: "asc" },
-  });
+  const [stops, existingSegments] = await Promise.all([
+    tx.tripStop.findMany({
+      where: { tripId },
+      orderBy: { orderIndex: "asc" },
+    }),
+    tx.routeSegment.findMany({
+      where: { tripId },
+    }),
+  ]);
 
   const orderedStops = orderedStopIds
     ? orderedStopIds
@@ -192,26 +197,25 @@ export async function reconcileRouteSegments(
         .filter((s): s is NonNullable<typeof s> => Boolean(s))
     : stops;
 
-  // Ensure contiguous 0..N-1 orderIndex
+  // Batch contiguous 0..N-1 orderIndex updates in parallel
+  const stopUpdates: Promise<unknown>[] = [];
   for (let i = 0; i < orderedStops.length; i++) {
     if (orderedStops[i].orderIndex !== i) {
-      await tx.tripStop.update({
-        where: { id: orderedStops[i].id },
-        data: { orderIndex: i },
-      });
+      stopUpdates.push(
+        tx.tripStop.update({
+          where: { id: orderedStops[i].id },
+          data: { orderIndex: i },
+        })
+      );
     }
   }
 
-  const existingSegments = await tx.routeSegment.findMany({
-    where: { tripId },
-  });
-
-  const existingByPair = new Map<string, (typeof existingSegments)[number]>();
-  for (const seg of existingSegments) {
-    existingByPair.set(`${seg.fromStopId}->${seg.toStopId}`, seg);
-  }
+  const existingByPair = new Map(
+    existingSegments.map((seg) => [`${seg.fromStopId}->${seg.toStopId}`, seg])
+  );
 
   const validSegmentIds = new Set<string>();
+  const toCreate: Prisma.RouteSegmentCreateManyInput[] = [];
 
   for (let i = 0; i < orderedStops.length - 1; i++) {
     const fromStop = orderedStops[i];
@@ -222,7 +226,6 @@ export async function reconcileRouteSegments(
     if (existing) {
       validSegmentIds.add(existing.id);
     } else {
-      // Inherit travel mode if an old segment came from `fromStop` (helpful when inserting a stop!)
       const inheritedMode =
         existingSegments.find((s) => s.fromStopId === fromStop.id)?.travelMode ??
         "CAR_CAB";
@@ -241,28 +244,30 @@ export async function reconcileRouteSegments(
       const estimatedMinutes =
         distanceKm !== null ? estimateTravelMinutes(distanceKm, inheritedMode) : null;
 
-      const created = await tx.routeSegment.create({
-        data: {
-          tripId,
-          fromStopId: fromStop.id,
-          toStopId: toStop.id,
-          travelMode: inheritedMode,
-          distanceKm,
-          estimatedMinutes,
-        },
+      toCreate.push({
+        tripId,
+        fromStopId: fromStop.id,
+        toStopId: toStop.id,
+        travelMode: inheritedMode,
+        distanceKm,
+        estimatedMinutes,
       });
-      validSegmentIds.add(created.id);
     }
   }
 
-  // Delete obsolete segments that no longer connect consecutive stops
   const toDelete = existingSegments
     .filter((s) => !validSegmentIds.has(s.id))
     .map((s) => s.id);
 
+  const ops: Promise<unknown>[] = [...stopUpdates];
   if (toDelete.length > 0) {
-    await tx.routeSegment.deleteMany({
-      where: { id: { in: toDelete } },
-    });
+    ops.push(tx.routeSegment.deleteMany({ where: { id: { in: toDelete } } }));
+  }
+  if (toCreate.length > 0) {
+    ops.push(tx.routeSegment.createMany({ data: toCreate }));
+  }
+
+  if (ops.length > 0) {
+    await Promise.all(ops);
   }
 }

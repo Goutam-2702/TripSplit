@@ -98,11 +98,13 @@ export function TripWorkspaceClient({
     async (silent = false) => {
       if (!silent) setSyncing(true);
       try {
-        const res = await fetch(`/api/trips/${trip.id}`, {
+        const query = silent ? `?sinceVersion=${trip.version}` : "";
+        const res = await fetch(`/api/trips/${trip.id}${query}`, {
           cache: "no-store",
         });
         if (!res.ok) return;
         const json = await res.json();
+        if (json.unchanged) return;
         if (json.trip) {
           setTrip((prev) =>
             json.trip.version !== prev.version || !silent ? json.trip : prev
@@ -112,7 +114,7 @@ export function TripWorkspaceClient({
         if (!silent) setSyncing(false);
       }
     },
-    [trip.id]
+    [trip.id, trip.version]
   );
 
   // Periodic background sync for multi-user collaboration
@@ -297,13 +299,20 @@ export function TripWorkspaceClient({
       </div>
 
       {/* Navigation Tabs */}
-      <div className="flex gap-1.5 overflow-x-auto pb-1 no-print">
+      <div
+        role="tablist"
+        aria-label="Trip workspace sections"
+        className="flex gap-1.5 overflow-x-auto pb-1 no-print"
+      >
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
           return (
             <button
               key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
               onClick={() => switchTab(tab.id)}
               className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition cursor-pointer ${
                 active

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
-import { handleApiError } from "@/lib/api-errors";
+import { ApiError, handleApiError } from "@/lib/api-errors";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { getHydratedTrip } from "@/lib/trips/trip-service";
 import { formatMinorCurrency } from "@/lib/utils";
 import {
@@ -42,6 +43,19 @@ const requestSchema = z.discriminatedUnion("mode", [
 
 export async function POST(req: NextRequest) {
   try {
+    const ip = getClientIp(req.headers);
+    const limit = checkRateLimit(`ai:${ip}`, {
+      maxRequests: 25,
+      windowMs: 60_000,
+    });
+    if (!limit.allowed) {
+      throw new ApiError(
+        429,
+        `Too many AI requests. Please wait ${limit.retryAfterSeconds}s.`,
+        "RATE_LIMITED"
+      );
+    }
+
     const body = await req.json();
     const data = requestSchema.parse(body);
 

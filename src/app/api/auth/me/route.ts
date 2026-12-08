@@ -3,10 +3,16 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, requireUser, setSessionCookie } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-errors";
+import { isSafeHttpUrl } from "@/lib/validation";
 
 const updateProfileSchema = z.object({
   name: z.string().trim().min(2).max(80).optional(),
-  avatarUrl: z.string().trim().url().nullable().optional(),
+  avatarUrl: z
+    .string()
+    .trim()
+    .refine((v) => isSafeHttpUrl(v), "Avatar URL must use http or https")
+    .nullable()
+    .optional(),
   avatarColor: z
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 import { redirect } from "next/navigation";
 import {
   ArrowRight,
@@ -12,7 +13,7 @@ import {
 } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { computeTripFinancials } from "@/lib/finance/engine";
+import { buildTripFinancialsFromRecords } from "@/lib/finance/engine";
 import { formatDateShort, formatMinorCurrency } from "@/lib/utils";
 import { Navbar } from "@/components/Navbar";
 import { Button } from "@/components/ui/button";
@@ -43,23 +44,9 @@ export default async function DashboardPage() {
 
   const tripSummaries = memberships.map((m) => {
     const t = m.trip;
-    const financials = computeTripFinancials(
-      t.members.map((tm) => ({
-        id: tm.id,
-        name: tm.user.name,
-        role: tm.role,
-        status: tm.status,
-        joinedAt: tm.joinedAt,
-        leftAt: tm.leftAt,
-      })),
-      t.expenses.map((e) => ({
-        id: e.id,
-        amountMinor: e.amountMinor,
-        category: e.category,
-        expenseDate: e.expenseDate,
-        paidByMemberId: e.paidByMemberId,
-        participants: e.participants,
-      })),
+    const financials = buildTripFinancialsFromRecords(
+      t.members,
+      t.expenses,
       { budgetMinor: t.budgetMinor }
     );
     const myBal = financials.memberBalances.find((b) => b.memberId === m.id);
@@ -153,10 +140,11 @@ export default async function DashboardPage() {
                   <Card className="h-full overflow-hidden transition-all duration-150 group-hover:-translate-y-0.5 group-hover:border-blue-300 group-hover:shadow-md">
                     <div className="relative h-28 bg-gradient-to-br from-[#0B192C] via-[#17335C] to-blue-600 p-5 text-white">
                       {trip.coverImage && (
-                        <img
+                        <Image
                           src={trip.coverImage}
                           alt={trip.name}
-                          className="absolute inset-0 h-full w-full object-cover opacity-35"
+                          fill
+                          className="object-cover opacity-35"
                         />
                       )}
                       <div className="relative flex items-start justify-between gap-2">
