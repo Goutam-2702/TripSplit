@@ -5,6 +5,7 @@ import {
   estimateFlightOption,
   estimateFuelUsage,
   estimateTrainClasses,
+  estimateTrainServices,
   recommendBestEffectiveMode,
 } from "@/lib/trips/travel-estimator";
 
@@ -71,5 +72,19 @@ describe("Smart Route, Fuel & Fare Estimator", () => {
       flight: flightMed,
     });
     expect(recMed.bestMode).toBe("TRAIN");
+  });
+
+  it("lists corridor trains with train number, train name, and per-train class availability", () => {
+    const services = estimateTrainServices("Delhi", "Jaipur", 280, 4);
+    expect(services.length).toBeGreaterThanOrEqual(3);
+    expect(services[0].trainNumber).toBeTruthy();
+    expect(services[0].trainName).toBeTruthy();
+    expect(services[0].classes.length).toBeGreaterThan(0);
+    expect(services[0].classes[0].seatsSummary).toMatch(/AVL|RAC|GNWL/);
+
+    // Arbitrary corridor fallback also generates valid trains
+    const custom = estimateTrainServices("Shimla", "Manali", 250, 2);
+    expect(custom).toHaveLength(3);
+    expect(custom[0].trainNumber).toMatch(/^\d{5}$/);
   });
 });

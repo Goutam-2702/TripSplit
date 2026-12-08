@@ -25,6 +25,19 @@ const createTripSchema = z.object({
   initialTravelMode: z
     .enum(["CAR_CAB", "BUS", "TRAIN", "FLIGHT", "BIKE", "WALKING"])
     .default("CAR_CAB"),
+  stoppages: z
+    .array(
+      z.object({
+        locationName: z.string().trim().min(2).max(120),
+        travelModeFromPrev: z
+          .enum(["CAR_CAB", "BUS", "TRAIN", "FLIGHT", "BIKE", "WALKING"])
+          .optional(),
+        durationMinutes: z.number().int().nonnegative().optional().nullable(),
+        notes: z.string().trim().max(400).optional().nullable(),
+      })
+    )
+    .max(25)
+    .optional(),
 });
 
 export async function GET() {
@@ -179,61 +192,101 @@ export async function POST(req: NextRequest) {
         },
       });
 
-      const originStop = await tx.tripStop.create({
-        data: {
-          tripId: created.id,
-          orderIndex: 0,
+      const validStoppages = (data.stoppages ?? []).filter(
+        (s) => s.locationName.trim().length >= 2
+      );
+
+      const allStopsInput = [
+        {
           locationName: data.origin,
-          latitude: originMeta?.lat ?? null,
-          longitude: originMeta?.lng ?? null,
-          plannedDeparture: startDate,
-          suggestedPlaces: originMeta ? JSON.stringify(originMeta.places) : null,
-          suggestedFood: originMeta ? JSON.stringify(originMeta.food) : null,
+          meta: originMeta,
+          plannedArrival: null as Date | null,
+          plannedDeparture: startDate as Date | null,
+          durationMinutes: null as number | null,
+          notes: null as string | null,
         },
-      });
-
-      const destStop = await tx.tripStop.create({
-        data: {
-          tripId: created.id,
-          orderIndex: 1,
+        ...validStoppages.map((s) => ({
+          locationName: s.locationName.trim(),
+          meta: lookupCitySuggestions(s.locationName),
+          plannedArrival: null as Date | null,
+          plannedDeparture: null as Date | null,
+          durationMinutes: s.durationMinutes ?? null,
+          notes: s.notes ?? null,
+        })),
+        {
           locationName: data.destination,
-          latitude: destMeta?.lat ?? null,
-          longitude: destMeta?.lng ?? null,
-          plannedArrival: endDate,
-          suggestedPlaces: destMeta ? JSON.stringify(destMeta.places) : null,
-          suggestedFood: destMeta ? JSON.stringify(destMeta.food) : null,
+          meta: destMeta,
+          plannedArrival: endDate as Date | null,
+          plannedDeparture: null as Date | null,
+          durationMinutes: null as number | null,
+          notes: null as string | null,
         },
-      });
+      ];
 
-      const distanceKm =
-        originMeta && destMeta
-          ? haversineDistanceKm(
-              originMeta.lat,
-              originMeta.lng,
-              destMeta.lat,
-              destMeta.lng
-            )
-          : null;
+      const createdStops = [];
+      for (let i = 0; i < allStopsInput.length; i++) {
+        const st = allStopsInput[i];
+        const createdStop = await tx.tripStop.create({
+          data: {
+            tripId: created.id,
+            orderIndex: i,
+            locationName: st.locationName,
+            latitude: st.meta?.lat ?? null,
+            longitude: st.meta?.lng ?? null,
+            plannedArrival: st.plannedArrival,
+            plannedDeparture: st.plannedDeparture,
+            durationMinutes: st.durationMinutes,
+            notes: st.notes,
+            suggestedPlaces: st.meta ? JSON.stringify(st.meta.places) : null,
+            suggestedFood: st.meta ? JSON.stringify(st.meta.food) : null,
+          },
+        });
+        createdStops.push(createdStop);
+      }
 
-      await tx.routeSegment.create({
-        data: {
-          tripId: created.id,
-          fromStopId: originStop.id,
-          toStopId: destStop.id,
-          travelMode: data.initialTravelMode,
-          distanceKm,
-          estimatedMinutes:
-            distanceKm !== null
-              ? estimateTravelMinutes(distanceKm, data.initialTravelMode)
-              : null,
-        },
-      });
+      for (let i = 0; i < createdStops.length - 1; i++) {
+        const fromStop = createdStops[i];
+        const toStop = createdStops[i + 1];
+        const mode =
+          i < validStoppages.length
+            ? (validStoppages[i].travelModeFromPrev ?? data.initialTravelMode)
+            : data.initialTravelMode;
+
+        const distanceKm =
+          fromStop.latitude != null &&
+          fromStop.longitude != null &&
+          toStop.latitude != null &&
+          toStop.longitude != null
+            ? haversineDistanceKm(
+                fromStop.latitude,
+                fromStop.longitude,
+                toStop.latitude,
+                toStop.longitude
+              )
+            : null;
+
+        await tx.routeSegment.create({
+          data: {
+            tripId: created.id,
+            fromStopId: fromStop.id,
+            toStopId: toStop.id,
+            travelMode: mode,
+            distanceKm,
+            estimatedMinutes:
+              distanceKm !== null
+                ? estimateTravelMinutes(distanceKm, mode)
+                : null,
+          },
+        });
+      }
+
+      const routeSummary = createdStops.map((s) => s.locationName).join(" → ");
 
       await logTripActivity(tx, {
         tripId: created.id,
         actorId: user.id,
         action: "TRIP_CREATED",
-        summary: `${user.name} created "${created.name}" (${data.origin} → ${data.destination})`,
+        summary: `${user.name} created "${created.name}" (${routeSummary})`,
       });
 
       return created;

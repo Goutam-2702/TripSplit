@@ -11,6 +11,7 @@ import {
   estimateFlightOption,
   estimateFuelUsage,
   estimateTrainClasses,
+  estimateTrainServices,
   recommendBestEffectiveMode,
 } from "@/lib/trips/travel-estimator";
 
@@ -217,8 +218,16 @@ export async function GET(req: NextRequest) {
       durationMinutes: fastestRoute.durationMinutes,
     });
 
+    const railDistanceKm = Math.max(airDistanceKm * 1.12, drivingKm * 0.94);
     const trainClasses = estimateTrainClasses(
-      Math.max(airDistanceKm * 1.12, drivingKm * 0.94),
+      railDistanceKm,
+      parsed.groupSize,
+      parsed.travelDate
+    );
+    const trainServices = estimateTrainServices(
+      fromPlace.name,
+      toPlace.name,
+      railDistanceKm,
       parsed.groupSize,
       parsed.travelDate
     );
@@ -255,9 +264,11 @@ export async function GET(req: NextRequest) {
       bus,
       flight,
       train: {
+        trainCount: trainServices.length,
+        services: trainServices,
         classes: trainClasses,
         irctcUrl: buildIrctcBookingUrl(),
-        note: "Estimated Indian Railways distance-slab fares & demand outlook. Click 'Book on IRCTC' for live seat inventory & booking.",
+        note: "Corridor schedule & estimated Indian Railways distance-slab fares/availability outlook. Click 'Book on IRCTC' for live seat inventory.",
       },
       recommendation,
     });
