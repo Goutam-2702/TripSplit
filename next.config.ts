@@ -5,7 +5,7 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["@electric-sql/pglite", "pglite-prisma-adapter"],
   outputFileTracingIncludes: {
     "/*": [
-      "./node_modules/@electric-sql/pglite/dist/**/*",
+      "./node_modules/.pnpm/@electric-sql+pglite@*/node_modules/@electric-sql/pglite/dist/**/*",
       "./prisma/migrations/**/*",
     ],
   },
