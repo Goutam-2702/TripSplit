@@ -2,6 +2,7 @@ import { PrismaClient } from "@prisma/client";
 import { PGlite } from "@electric-sql/pglite";
 import { PrismaPGlite } from "pglite-prisma-adapter";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 const globalForPrisma = globalThis as unknown as {
@@ -14,7 +15,11 @@ function createPrismaClient(): PrismaClient {
   if (dbUrl.startsWith("pglite://")) {
     const relDir = dbUrl.replace("pglite://", "") || ".pglite-data";
     const dataDir =
-      relDir === ":memory:" ? undefined : path.resolve(process.cwd(), relDir);
+      relDir === ":memory:"
+        ? undefined
+        : process.env.VERCEL
+          ? path.join(os.tmpdir(), "tripsplit-pglite")
+          : path.resolve(process.cwd(), relDir);
 
     if (dataDir) {
       fs.mkdirSync(dataDir, { recursive: true });
