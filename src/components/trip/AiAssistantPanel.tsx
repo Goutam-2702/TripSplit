@@ -225,7 +225,7 @@ export function AiAssistantPanel({
             <CardHeader className="border-b border-slate-100">
               <CardTitle className="flex items-center gap-2 text-lg">
                 <Wand2 className="h-5 w-5 text-blue-600" />
-                Full AI Trip Planner (Groq Llama 3.3)
+                Full AI Trip Planner (Groq AI)
               </CardTitle>
               <p className="text-xs text-slate-500">
                 Describe your destination, days, and budget — AI builds a
@@ -525,7 +525,7 @@ export function AiAssistantPanel({
                   {m.source && m.role === "assistant" && (
                     <div className="mt-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                       {m.source === "groq"
-                        ? "Powered by Groq Llama 3.3"
+                        ? "Powered by Groq AI"
                         : "Offline Advisory Fallback"}
                     </div>
                   )}
