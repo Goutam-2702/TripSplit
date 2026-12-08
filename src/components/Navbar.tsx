@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Bot,
   Compass,
   LayoutDashboard,
   MapPin,
@@ -42,6 +43,7 @@ export function Navbar({ user }: { user: NavbarUser | null }) {
     ? [
         { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
         { href: "/explore", label: "Route & Fares", icon: MapPin },
+        { href: "/ai-planner", label: "AI Planner", icon: Bot },
         { href: "/trips/new", label: "Create Trip", icon: Plus },
         { href: "/join", label: "Join Trip", icon: Ticket },
         { href: "/demo", label: "Rajasthan Demo", icon: Sparkles },
@@ -49,6 +51,7 @@ export function Navbar({ user }: { user: NavbarUser | null }) {
     : [
         { href: "/demo", label: "Interactive Demo", icon: Sparkles },
         { href: "/explore", label: "Route & Fares", icon: MapPin },
+        { href: "/ai-planner", label: "AI Planner", icon: Bot },
         { href: "/join", label: "Join with Code", icon: Ticket },
       ];
 

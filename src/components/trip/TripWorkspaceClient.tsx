@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import {
   Activity,
   BarChart3,
+  Bot,
   Calendar,
   Compass,
   Copy,
@@ -31,6 +32,7 @@ import { AddExpenseModal } from "@/components/trip/AddExpenseModal";
 import { MembersTab } from "@/components/trip/MembersTab";
 import { BalancesSettlementTab } from "@/components/trip/BalancesSettlementTab";
 import { AnalyticsTab } from "@/components/trip/AnalyticsTab";
+import { AiAssistantPanel } from "@/components/trip/AiAssistantPanel";
 import {
   formatDateShort,
   formatDateTimeShort,
@@ -49,7 +51,8 @@ type TabId =
   | "expenses"
   | "balances"
   | "members"
-  | "analytics";
+  | "analytics"
+  | "ai";
 
 export function TripWorkspaceClient({
   initialTrip,
@@ -178,6 +181,7 @@ export function TripWorkspaceClient({
       icon: Users,
     },
     { id: "analytics", label: "Analytics & Report", icon: BarChart3 },
+    { id: "ai", label: "AI Assistant", icon: Bot },
   ];
 
   return (
@@ -547,6 +551,16 @@ export function TripWorkspaceClient({
       )}
 
       {activeTab === "analytics" && <AnalyticsTab trip={trip} />}
+
+      {activeTab === "ai" && (
+        <AiAssistantPanel
+          tripId={trip.id}
+          tripName={trip.name}
+          stopsPreview={trip.stops.map((s) => s.locationName)}
+          isAuthenticated={true}
+          showFullPlanner={false}
+        />
+      )}
 
       {/* Add / Edit Expense Modal */}
       <AddExpenseModal
